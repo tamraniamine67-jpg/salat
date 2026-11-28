@@ -105,6 +105,7 @@
   .qibla { display: flex; flex-direction: column; align-items: center; }
   .qibla .deg { font-size: 22px; font-weight: 700; margin-top: 6px; }
   .qibla .txt { color: var(--muted); font-size: 12px; text-align: center; }
+  .qibla .qbtn { margin-top: 10px; padding: 8px 14px; font-size: 13px; } #qDial { transition: transform .15s linear; }
 
   /* Tasbih */
   .tasbih { text-align: center; }
@@ -559,16 +560,20 @@
       <section class="card"><h2>Tracker <span id="trackSub"></span></h2><div class="track" id="track"></div>
         <div class="stat"><div><b class="trfl"><span id="trFlame"></span><span id="streak">0</span></b><span>iyam kamlin b tetab3</span></div><div><b id="pct">0%</b><span>had 30 yom</span></div></div></section>
       <section class="card qibla"><h2 style="align-self:stretch">Qibla <span id="qCity"></span></h2>
-        <svg width="150" height="150" viewBox="0 0 150 150">
-          <circle cx="75" cy="75" r="68" fill="rgba(0,0,0,.25)" stroke="#24383d" stroke-width="2"/>
-          <g stroke="#24383d" stroke-width="2"><line x1="75" y1="9" x2="75" y2="16"/><line x1="141" y1="75" x2="134" y2="75"/><line x1="75" y1="141" x2="75" y2="134"/><line x1="9" y1="75" x2="16" y2="75"/></g>
-          <g fill="#8fa3ad" font-size="12" font-family="Segoe UI" text-anchor="middle">
-            <text x="75" y="30" fill="#e9c46a" font-weight="700">N</text><text x="124" y="79">E</text><text x="75" y="128">S</text><text x="26" y="79">O</text>
+        <svg width="150" height="150" viewBox="0 0 150 150" id="qSvg">
+          <circle cx="75" cy="75" r="68" fill="rgba(0,0,0,.25)" stroke="#24383d" stroke-width="2" id="qRim"/>
+          <path d="M75 2 L80 10 L70 10 Z" fill="#e8edf2" id="qTop" opacity="0"/>
+          <g id="qDial">
+            <g stroke="#24383d" stroke-width="2"><line x1="75" y1="9" x2="75" y2="16"/><line x1="141" y1="75" x2="134" y2="75"/><line x1="75" y1="141" x2="75" y2="134"/><line x1="9" y1="75" x2="16" y2="75"/></g>
+            <g fill="#8fa3ad" font-size="12" font-family="Segoe UI" text-anchor="middle">
+              <text x="75" y="30" fill="#e9c46a" font-weight="700">N</text><text x="124" y="79">E</text><text x="75" y="128">S</text><text x="26" y="79">O</text>
+            </g>
+            <g id="needle"><path d="M75 22 L84 75 L75 68 L66 75 Z" fill="#34d399"/><path d="M75 128 L84 75 L75 82 L66 75 Z" fill="#2a3d45"/><text x="75" y="20" text-anchor="middle" font-size="13">🕋</text></g>
           </g>
-          <g id="needle"><path d="M75 22 L84 75 L75 68 L66 75 Z" fill="#34d399"/><path d="M75 128 L84 75 L75 82 L66 75 Z" fill="#2a3d45"/><text x="75" y="20" text-anchor="middle" font-size="13">🕋</text></g>
           <circle cx="75" cy="75" r="5" fill="#e8edf2"/>
         </svg>
         <div class="deg" id="qDeg"></div><div class="txt" id="qTxt"></div>
+        <button class="bt qbtn" id="qLive" hidden>🧭 Boussole (dour b t-tilifoun)</button>
       </section>
     </div>
     <section class="card" id="statsCard"><h2>Statistiques <span id="stSince"></span></h2>
@@ -682,7 +687,7 @@
   <div class="foot" id="foot"></div>
 </main>
 <div class="toast" id="toast"></div>
-<script src="pwa.js?v=202611282339"></script>
+<script src="pwa.js?v=202611282349"></script>
 <script>
   const PORT = 47811, SERVER = 'http://127.0.0.1:' + PORT + '/';
   const LIVE = true;   // phone: the "files" are on the phone (pwa.js)
@@ -788,7 +793,8 @@
     const q = data.qibla || 0;
     $('needle').setAttribute('transform', `rotate(${q} 75 75)`);
     $('qDeg').textContent = q + '°';
-    $('qTxt').textContent = 'mn chamal, f ' + DIRS[Math.round(q / 45) % 8] + ' (dir l-boussole dyal tilifoun)';
+    if (!qOn) $('qTxt').textContent = 'mn chamal, f ' + DIRS[Math.round(q / 45) % 8] + ((qSensor && qTouch) ? ' · click 3la 🧭 l-ta7t' : ' (dir l-boussole dyal tilifoun)');
+    else qDraw();
     $('qCity').textContent = data.city;
     $('foot').innerHTML = `${data.method} · 3asr: ${data.asr}${data.wudu ? ' · rappel l-wudu ' + data.wudu + ' d9 9bel' : ''}<br>${LIVE ? '⚙ fo9 bach tbddel l-mdina wla l-méthode' : 'Bach tbddel l-mdina wla l-méthode: ⚙ f l-widget'}`;
     $('friday').hidden = now.getDay() !== 5;
@@ -1783,6 +1789,42 @@
     shop.active[k] = id; saveShop(); clearTimeout(tryT); tryOn = null; if (k === 'a' || k === 'p') applyAppTheme();
     if (k === 'w') toast('🎨 L-widget ghadi ytbddel f chi tawani');
     renderSouq();
+  };
+
+  /* ---------- Qibla boussole: on a phone the dial turns with the phone (compass sensor), green + vibration when you face the Kaaba ---------- */
+  let qOn = false, qHead = null, qAligned = false, qSmooth = null;
+  const qSensor = 'ondeviceorientationabsolute' in window || 'DeviceOrientationEvent' in window;
+  const qTouch = matchMedia('(pointer: coarse)').matches;
+  if (qSensor && qTouch) $('qLive').hidden = false;
+  function qHeading(e) {
+    let h = null;
+    if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;   // iPhone
+    else if (e.absolute && e.alpha != null) h = 360 - e.alpha;                    // Android
+    if (h == null) return;
+    const so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    h = (h + so + 360) % 360;
+    // smooth the jitter (shortest way round the circle)
+    if (qSmooth == null) qSmooth = h; else { let d = ((h - qSmooth + 540) % 360) - 180; qSmooth = (qSmooth + d * 0.25 + 360) % 360; }
+    qHead = qSmooth; qDraw();
+  }
+  function qDraw() {
+    const q = (data && data.qibla) || 0;
+    if (!qOn || qHead == null) { $('qDial').removeAttribute('transform'); return; }
+    $('qDial').setAttribute('transform', `rotate(${(-qHead).toFixed(1)} 75 75)`);
+    const off = ((q - qHead + 540) % 360) - 180, ok = Math.abs(off) <= 4;
+    $('qRim').setAttribute('stroke', ok ? '#34d399' : '#24383d'); $('qRim').setAttribute('stroke-width', ok ? 4 : 2);
+    $('qDeg').textContent = ok ? '✓ Qibla' : `${Math.abs(Math.round(off))}° ${off > 0 ? '→ limen' : '← lisser'}`;
+    $('qDeg').style.color = ok ? 'var(--green)' : '';
+    $('qTxt').textContent = ok ? 'Nta mwajjeh l l-Ka3ba 🕋' : 'Dour b rassek 7tta yweli l-khatt l-fou9 3la 🕋 · 7et t-tilifoun mbat7';
+    if (ok && !qAligned && navigator.vibrate) navigator.vibrate(80);
+    qAligned = ok;
+  }
+  $('qLive').onclick = async () => {
+    if (qOn) { qOn = false; qHead = null; qSmooth = null; window.removeEventListener('deviceorientationabsolute', qHeading); window.removeEventListener('deviceorientation', qHeading); $('qTop').setAttribute('opacity', 0); $('qRim').setAttribute('stroke', '#24383d'); $('qDeg').style.color = ''; $('qLive').textContent = '🧭 Boussole (dour b t-tilifoun)'; renderStatic(); return; }
+    try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { const p = await DeviceOrientationEvent.requestPermission(); if (p !== 'granted') { toast('Khass l-idn dyal l-boussole'); return; } } } catch (e) {}
+    qOn = true; $('qTop').setAttribute('opacity', 1); $('qLive').textContent = '✋ Wqqef l-boussole';
+    if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', qHeading); else window.addEventListener('deviceorientation', qHeading);
+    setTimeout(() => { if (qOn && qHead == null) toast('Ma l9itch l-boussole f had l-appareil'); }, 2500);
   };
 
   /* ---------- Blasa: the Salat service asks Windows where the PC is (every 15 min + click on the city) ---------- */
