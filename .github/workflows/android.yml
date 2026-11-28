@@ -1,0 +1,86 @@
+name: Android app
+
+# Builds Salat.apk (Capacitor) from the site files and publishes it on the "android" release.
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'pwa.js', 'adhan.mp3', 'capacitor.config.json', 'android-res/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: android, cancel-in-progress: true }
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KS_PASS: ${{ secrets.KS_PASS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+
+      - name: Web files
+        run: |
+          mkdir -p app/www
+          cp index.html pwa.js manifest.webmanifest icon-*.png apple-touch-icon.png app/www/
+          [ -f adhan.mp3 ] && cp adhan.mp3 app/www/ || true
+          cp capacitor.config.json app/
+
+      - name: Capacitor Android project
+        working-directory: app
+        run: |
+          npm init -y >/dev/null
+          npm i --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
+          npx cap add android
+          npx cap sync android
+          RES=android/app/src/main/res
+          mkdir -p $RES/raw $RES/drawable
+          [ -f www/adhan.mp3 ] && cp www/adhan.mp3 $RES/raw/adhan.mp3 || echo "no adhan.mp3 yet: default sound"
+          cp ../android-res/ic_stat_salat.xml $RES/drawable/
+          # app icon (all densities)
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do n=${d%%:*}; s=${d##*:}; f=$(( s * 9 / 4 ))
+            convert ../icon-512.png -resize ${s}x${s} $RES/mipmap-$n/ic_launcher.png
+            convert ../icon-512.png -resize ${s}x${s} $RES/mipmap-$n/ic_launcher_round.png
+            convert ../icon-maskable.png -resize ${f}x${f} $RES/mipmap-$n/ic_launcher_foreground.png; done
+          [ -f $RES/values/ic_launcher_background.xml ] && sed -i 's/#FFFFFF/#0A1418/I' $RES/values/ic_launcher_background.xml || true
+          # permissions: notifications, exact alarms (adhan on time), boot (re-schedule after restart)
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' $M
+          # version = build number, so each new APK installs over the old one
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
+
+      - name: Build
+        working-directory: app/android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Signing key (made once, kept encrypted in the repo)
+        run: |
+          if [ -z "$KS_PASS" ]; then echo "KS_PASS secret missing"; exit 1; fi
+          if [ ! -f android-res/salat.keystore.enc ]; then
+            keytool -genkeypair -v -keystore salat.keystore -alias salat -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Salat, O=Family, C=MA"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in salat.keystore -out android-res/salat.keystore.enc -pass env:KS_PASS
+            git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add android-res/salat.keystore.enc; git commit -m "Android signing key (encrypted)"; git push
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -in android-res/salat.keystore.enc -out salat.keystore -pass env:KS_PASS
+          fi
+
+      - name: Sign
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -f -p 4 app/android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          $BT/apksigner sign --ks salat.keystore --ks-key-alias salat --ks-pass env:KS_PASS --key-pass env:KS_PASS --out Salat.apk aligned.apk
+          $BT/apksigner verify Salat.apk && ls -la Salat.apk
+          rm -f salat.keystore
+
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view android >/dev/null 2>&1 || gh release create android --title "Salat — Android" --notes "Application Android dyal Salat (b l-adan). 7ammel Salat.apk w installih."
+          gh release upload android Salat.apk --clobber
+          gh release edit android --latest
