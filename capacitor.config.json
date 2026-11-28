@@ -1,0 +1,10 @@
+{
+  "appId": "ma.family.salat",
+  "appName": "Salat",
+  "webDir": "www",
+  "backgroundColor": "#0a1418",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_salat", "iconColor": "#34D399", "sound": "adhan.mp3" }
+  }
+}

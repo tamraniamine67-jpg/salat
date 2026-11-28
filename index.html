@@ -195,6 +195,18 @@
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #17302a; border: 1px solid #2a5244; padding: 10px 16px; border-radius: 12px; opacity: 0; transition: .25s; pointer-events: none; }
   .toast.on { opacity: 1; transform: translateX(-50%); }
   @media (max-width: 540px) { .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; } .grid2 { grid-template-columns: 1fr; } }
+  /* phone header: logo + buttons on one row, then the place / date / hijri in a clean strip */
+  @media (max-width: 540px) {
+    header { display: grid; grid-template-columns: 1fr auto auto; gap: 10px 8px; align-items: center; }
+    header > div:nth-child(2) { display: contents !important; }
+    header .brand { grid-column: 1; grid-row: 1; font-size: 18px; min-width: 0; }
+    header .giftTop { grid-column: 2; grid-row: 1; margin-left: 0; }
+    header #setBtn { grid-column: 3; grid-row: 1; margin-left: 0; width: 38px; height: 38px; }
+    header .where { grid-column: 1 / -1; grid-row: 2; text-align: left; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 9px 14px; border-radius: 16px; background: rgba(0,0,0,.22); border: 1px solid var(--line); line-height: 1.35; }
+    header .where #city { font-weight: 700; color: var(--text); font-size: 14px; }
+    header .where #dates { grid-column: 1; font-size: 12.5px; }
+    header .where .hijri { grid-column: 2; grid-row: 1 / span 2; text-align: right; font-size: 18px; white-space: nowrap; }
+  }
   /* ===== Design v4: sky that follows the time of day, glass cards, pattern ===== */
   body::before { content: ""; position: fixed; inset: 0; background-image: var(--pat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%23e9c46a' stroke-width='1'%3E%3Crect x='14' y='14' width='28' height='28'/%3E%3Crect x='14' y='14' width='28' height='28' transform='rotate(45 28 28)'/%3E%3Ccircle cx='28' cy='28' r='6'/%3E%3C/g%3E%3C/svg%3E")); background-size: var(--pat-size, 56px); opacity: var(--pat-op, .018); pointer-events: none; z-index: -1; }
   .card { backdrop-filter: blur(8px); border-color: rgba(255,255,255,.06); box-shadow: 0 10px 30px rgba(0,0,0,.22); }
@@ -493,7 +505,6 @@
   .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
   .pc-only { display: none !important; }
   @media (max-width: 520px) {
-    header { flex-wrap: wrap; } .where { font-size: 12px; } .where .hijri { font-size: 17px; }
     nav button { font-size: 12.5px; padding: 9px 2px; }
     .giftTop span { display: none; }
   }
@@ -687,7 +698,7 @@
   <div class="foot" id="foot"></div>
 </main>
 <div class="toast" id="toast"></div>
-<script src="pwa.js?v=202611282349"></script>
+<script src="pwa.js?v=202611282355"></script>
 <script>
   const PORT = 47811, SERVER = 'http://127.0.0.1:' + PORT + '/';
   const LIVE = true;   // phone: the "files" are on the phone (pwa.js)

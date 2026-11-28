@@ -147,7 +147,10 @@
       <label>🔔 Tanbih</label>
       <div class="row"><select id="psW">${[0, 5, 10, 15, 20].map(v => `<option value="${v}" ${v == cfg.wudu ? 'selected' : ''}>${v ? 'Wudu: ' + v + ' d9 9bel' : 'Bla rappel l-wudu'}</option>`).join('')}</select>
         <button class="bt ${cfg.notify ? '' : 'gh'}" id="psN">${cfg.notify ? '🔔 Mch3oul' : '🔕 Ch3el l-adan'}</button></div>
-      <div class="note">L-tanbih kaykhdem mlli tkoun l-app m7loula (wla f l-arrière-plan 3la Android). 3la iPhone khass l-app tkoun mzyouda l l-écran d'accueil.</div>
+      ${window.PWA_NATIVE ? `<div class="note">L-adan kayji f wa9to 7tta w l-app msdouda. Ila ja m3e2ttel: <button class="bt gh" id="psEx" style="padding:4px 10px;font-size:12px">⏰ 3ti l-idn "Alarmes et rappels"</button></div>`
+        : (APK_READY && /android/i.test(navigator.userAgent)) ? `<div class="note">Bach yji l-adan kamel 7tta w l-app msdouda: <a href="${APK}" style="color:var(--gold);font-weight:700">📥 7ammel l-app Android</a></div>`
+        : `<div class="note">L-adan kamel kaykhdem mlli tkoun l-app m7loula. Bach yrenn t-tilifoun f kol salat 7tta w l-app msdouda:</div>`}
+      ${window.PWA_NATIVE ? '' : `<button class="bt bigb gh" id="psCal">📅 Zid l-aw9at l l-Calendrier (30 yom, b rappel f kol salat)</button><div class="note">${LS.get('salat_cal', '') ? 'Akhir mrra: ' + LS.get('salat_cal', '') + ' · ' : ''}3awed kol chhar (wla ila bddelti l-blasa).</div>`}
       <label>💾 L-ma3loumat dyalek</label>
       <div class="tools"><button class="bt gh" id="psExp">⬇ Sauvegarde</button><button class="bt gh" id="psImp">⬆ Rjje3 sauvegarde</button></div>
       <div class="note">Kolchi (salawat, medalyat, jawahir…) m7fouz ghir f had t-tilifoun. Dir sauvegarde mn wa9t l wa9t.</div>
@@ -173,11 +176,14 @@
     el.querySelector('#psAsr').onclick = e => { const b = e.target.closest('button'); if (!b) return; el.querySelectorAll('#psAsr button').forEach(x => x.classList.toggle('on', x === b)); };
     el.querySelector('#psN').onclick = async () => {
       const b = el.querySelector('#psN');
-      if (cfg.notify) { cfg.notify = false; b.textContent = '🔕 Ch3el l-adan'; b.classList.add('gh'); return; }
+      if (cfg.notify) { cfg.notify = false; b.textContent = '🔕 Ch3el l-adan'; b.classList.add('gh'); LS.set('salat_cfg', cfg); if (NATIVE) nativeSchedule(); return; }
+      if (NATIVE) { cfg.notify = true; LS.set('salat_cfg', cfg); b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); nativeSchedule(); return; }
       if (!('Notification' in window)) { toast2('3la iPhone: zid l-app l l-écran d\'accueil 9bel'); cfg.notify = true; b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); return; }
       const p = await Notification.requestPermission();
       if (p === 'granted') { cfg.notify = true; b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); notify('🕌 Salat', 'Mzyan! Ghadi nfakkrek b s-salat.'); } else toast2('Ma 3titich l-idn l n-notifications');
     };
+    const ex = el.querySelector('#psEx'); if (ex) ex.onclick = () => window.pwaExactAlarm();
+    const ca = el.querySelector('#psCal'); if (ca) ca.onclick = () => window.pwaCalendar();
     el.querySelector('#psExp').onclick = () => {
       const all = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('salat_')) all[k] = localStorage.getItem(k); }
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'salat', v: 1, at: new Date().toISOString(), data: all })], { type: 'application/json' }));
@@ -190,13 +196,15 @@
     };
     const save = () => {
       cfg.method = el.querySelector('#psM').value; cfg.asr = +el.querySelector('#psAsr .on').dataset.v; cfg.hijri = +el.querySelector('#psH').value; cfg.wudu = +el.querySelector('#psW').value; cfg.set = true;
-      LS.set('salat_cfg', cfg); window.pwaBuild(); if (window.pwaRefresh) window.pwaRefresh(); el.remove();
+      LS.set('salat_cfg', cfg); window.pwaBuild(); if (window.pwaRefresh) window.pwaRefresh(); if (NATIVE) nativeSchedule(); el.remove();
     };
     el.querySelector('#psOk').onclick = save;
     el.onclick = e => { if (e.target === el) save(); };
   };
 
   /* ---------- prayer alerts (while the app is open / in background on Android) ---------- */
+  const APK = 'https://github.com/tamraniamine67-jpg/salat/releases/latest/download/Salat.apk';
+  const APK_READY = false;   // build.ps1 turns this on once the Android app is published
   const NM = { Fajr: ['Sbe7', 'الفجر'], Dhuhr: ['Dohr', 'الظهر'], Asr: ['3asr', 'العصر'], Maghrib: ['Lmaghrib', 'المغرب'], Isha: ['L3cha', 'العشاء'] };
   async function notify(title, body, tag) {
     try {
@@ -208,15 +216,18 @@
   function beep() {
     try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.type = 'sine'; o.frequency.value = 660; g.gain.setValueAtTime(.0001, a.currentTime); g.gain.exponentialRampToValueAtTime(.25, a.currentTime + .05); g.gain.exponentialRampToValueAtTime(.0001, a.currentTime + 1.2); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 1.3); } catch (e) {}
   }
+  let adhanAudio = null;
+  function playAdhan() { try { adhanAudio = adhanAudio || new Audio('adhan.mp3'); adhanAudio.currentTime = 0; adhanAudio.play().catch(beep); } catch (e) { beep(); } }
+  window.pwaStopAdhan = () => { try { adhanAudio && adhanAudio.pause(); } catch (e) {} };
   function checkAlerts() {
-    if (!cfg.notify) return;
+    if (!cfg.notify || NATIVE) return;
     const now = new Date(), d = (window.SALAT.days || []).find(x => x.date === ymd(now)); if (!d) return;
     const fired = LS.get('salat_fired', {});
     for (const k of Object.keys(NM)) {
       const t = new Date(d.date + 'T' + d[k] + ':00'), jum = k === 'Dhuhr' && now.getDay() === 5, nm = jum ? ['Jumu3a', 'الجمعة'] : NM[k];
       const ev = [{ id: d.date + k, at: t, ti: `🕌 Daba l-adan dyal ${nm[0]} · ${d[k]}`, bo: `${nm[1]} — 9oum tsalli. T9abbal Allah` }];
       if (cfg.wudu) ev.push({ id: d.date + k + 'w', at: new Date(t - cfg.wudu * 6e4), ti: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, bo: 'Sir twdda daba.' });
-      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; notify(e.ti, e.bo, e.id); toast2(e.ti); beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
+      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; notify(e.ti, e.bo, e.id); toast2(e.ti); if (e.id.endsWith('w')) beep(); else playAdhan(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
     }
     const keep = {}; Object.keys(fired).filter(k => k >= ymd(new Date(now - 864e5))).forEach(k => keep[k] = 1); LS.set('salat_fired', keep);
   }
@@ -229,18 +240,84 @@
   function showInstall() {
     if (standalone() || LS.get('salat_noinst', 0) > Date.now()) return;
     document.querySelectorAll('.pinst').forEach(e => e.remove());
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !deferred;
-    if (!deferred && !ios) return;
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !deferred, andr = APK_READY && /android/i.test(navigator.userAgent);
+    if (NATIVE || (!deferred && !ios && !andr)) return;
     const el = document.createElement('div'); el.className = 'pinst';
-    el.innerHTML = `<img src="icon-192.png" alt=""><div><b>Zid Salat l t-tilifoun</b>${ios ? 'F Safari: click 3la <b style="display:inline">⎋ Partager</b> l-ta7t, men b3d <b style="display:inline">"Sur l\'écran d\'accueil"</b>.' : 'Tkhdem bla internet, b7al chi application.'}</div>${ios ? '' : '<button class="bt" id="pinB">Installer</button>'}<button class="x" aria-label="Sedd">×</button>`;
+    el.innerHTML = `<img src="icon-192.png" alt=""><div><b>Zid Salat l t-tilifoun</b>${ios ? 'F Safari: click 3la <b style="display:inline">⎋ Partager</b> l-ta7t, men b3d <b style="display:inline">"Sur l\'écran d\'accueil"</b>.' : (andr ? 'Application Android b l-adan kamel f wa9t kol salat.' : 'Tkhdem bla internet, b7al chi application.')}</div>${ios ? '' : andr ? `<a class="bt" href="${APK}" style="text-decoration:none">📥 7ammel</a>` : '<button class="bt" id="pinB">Installer</button>'}<button class="x" aria-label="Sedd">×</button>`;
     document.body.appendChild(el);
     el.querySelector('.x').onclick = () => { LS.set('salat_noinst', Date.now() + 3 * 864e5); el.remove(); };
     const b = el.querySelector('#pinB'); if (b) b.onclick = async () => { el.remove(); deferred.prompt(); try { await deferred.userChoice; } catch (e) {} deferred = null; };
   }
   window.addEventListener('load', () => setTimeout(showInstall, 2500));
 
+  /* ---------- Android app (Capacitor): real scheduled notifications with the full adhan, even when the app is closed ---------- */
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  window.PWA_NATIVE = NATIVE;
+  const LN = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+  async function nativeSetup() {
+    if (!LN) return;
+    try {
+      await LN.createChannel({ id: 'adhan2', name: 'L-adan', description: 'L-adan f wa9t kol salat', importance: 5, visibility: 1, sound: 'adhan.mp3', vibration: true, lights: true, lightColor: '#34D399' });
+      await LN.createChannel({ id: 'wudu', name: 'Rappel l-wudu', description: 'Chi d9aye9 9bel l-adan', importance: 4, visibility: 1, vibration: true });
+      await LN.registerActionTypes({ types: [{ id: 'PRAY', actions: [{ id: 'sallit', title: 'Sallit ✓' }] }] });
+      LN.addListener('localNotificationActionPerformed', a => {
+        const x = a && a.notification && a.notification.extra; if (!x || !x.k) return;
+        if (a.actionId === 'sallit') {
+          const p = LS.get('salat_f_prayed.json', {}) || {}, l = new Set(p[x.day] || []); l.add(x.k);
+          p[x.day] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].filter(k => l.has(k)); LS.set('salat_f_prayed.json', p);
+          if (window.reloadData) window.reloadData(); toast2('✓ T9abbal Allah');
+        }
+      });
+    } catch (e) {}
+  }
+  async function nativeSchedule() {
+    if (!LN) return;
+    try {
+      const pend = await LN.getPending(); if (pend.notifications && pend.notifications.length) await LN.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
+      if (!cfg.notify) return;
+      const perm = await LN.requestPermissions(); if (perm.display !== 'granted') { toast2('Khass l-idn dyal n-notifications'); return; }
+      const now = new Date(), list = [], keys = Object.keys(NM);
+      (window.SALAT.days || []).slice(0, 16).forEach((d, di) => keys.forEach((k, ki) => {
+        const t = new Date(d.date + 'T' + d[k] + ':00'), fri = k === 'Dhuhr' && t.getDay() === 5, nm = fri ? ['Jumu3a', 'الجمعة'] : NM[k], base = (di * 10 + ki) * 2 + 1000;
+        if (t > now) list.push({ id: base, title: `🕌 ${nm[0]} · ${d[k]} — ${nm[1]}`, body: 'Daba l-adan. 9oum tsalli, t9abbal Allah', channelId: 'adhan2', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
+        const w = new Date(t - (cfg.wudu || 0) * 6e4);
+        if (cfg.wudu && w > now) list.push({ id: base + 1, title: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, body: 'Sir twdda daba.', channelId: 'wudu', schedule: { at: w, allowWhileIdle: true }, smallIcon: 'ic_stat_salat', iconColor: '#38BDF8' });
+      }));
+      if (list.length) await LN.schedule({ notifications: list });
+      try { const ex = await LN.checkExactNotificationSetting(); if (ex && ex.exact_alarm && ex.exact_alarm !== 'granted') toast2('⏰ Bach yji l-adan f d-d9i9a: 3ti l-idn "Alarmes et rappels" f ⚙'); } catch (e) {}
+    } catch (e) { toast2('⚠️ Ma t9derch nbrmej l-adan'); }
+  }
+  window.pwaNativeSchedule = nativeSchedule;
+
+  /* ---------- iPhone (and any phone): the next 30 days of prayers in the Calendar, each with an alarm that rings even when the app is closed ---------- */
+  window.pwaCalendar = function () {
+    const now = new Date(), z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''), esc2 = s => String(s).replace(/[\\,;]/g, m => '\\' + m);
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Salat//Awqat//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + esc2('Salat — ' + cfg.city)];
+    (window.SALAT.days || []).filter(d => d.date >= ymd(now)).slice(0, 30).forEach(d => Object.keys(NM).forEach(k => {
+      const t = new Date(d.date + 'T' + d[k] + ':00'); if (t < now) return;
+      const fri = k === 'Dhuhr' && t.getDay() === 5, nm = fri ? ['Jumu3a', 'الجمعة'] : NM[k];
+      L.push('BEGIN:VEVENT', `UID:salat-${d.date}-${k}@salat.family`, 'DTSTAMP:' + z(now), 'DTSTART:' + z(t), 'DTEND:' + z(new Date(+t + 10 * 6e4)),
+        'SUMMARY:' + esc2(`🕌 ${nm[0]} · ${nm[1]}`), 'DESCRIPTION:' + esc2(`Wa9t ${nm[0]} f ${cfg.city}. 9oum tsalli, t9abbal Allah.`), 'TRANSP:TRANSPARENT',
+        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(`🕌 Daba l-adan dyal ${nm[0]}`), 'TRIGGER:PT0S', 'END:VALARM');
+      if (cfg.wudu) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`), `TRIGGER:-PT${cfg.wudu}M`, 'END:VALARM');
+      L.push('END:VEVENT');
+    }));
+    L.push('END:VCALENDAR');
+    const file = new File([L.join('\r\n') + '\r\n'], 'Salat-aw9at.ics', { type: 'text/calendar' }), url = URL.createObjectURL(file);
+    LS.set('salat_cal', ymd(now));
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) { location.href = url; return; }   // Safari opens it in "Ajouter au calendrier"
+    const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+    toast2('📅 7ell l-fichier bach yzid l-aw9at l l-calendrier');
+  };
+  if (NATIVE) {
+    if (LS.get('salat_cfg', null) === null) cfg.notify = true;   // the app is installed for the adhan: on by default
+    nativeSetup().then(nativeSchedule);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { window.pwaBuild(); nativeSchedule(); } });
+  }
+  window.pwaExactAlarm = async () => { try { await LN.changeExactNotificationSetting(); } catch (e) {} };
+
   /* ---------- offline + updates ---------- */
-  if ('serviceWorker' in navigator) {
+  if ('serviceWorker' in navigator && !NATIVE) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').then(reg => {
         reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast2('✨ Kayna version jdida — sedd l-app w 7ellha'); }); });
