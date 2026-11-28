@@ -43,7 +43,9 @@ jobs:
           [ -f www/adhan.mp3 ] && cp www/adhan.mp3 $RES/raw/adhan.mp3 || echo "no adhan.mp3 yet: default sound"
           # app icon (all densities) + notification icon, made on the PC (pwa\make-icons.ps1)
           cp -r ../android-res/res/. $RES/
-          [ -f $RES/values/ic_launcher_background.xml ] && sed -i 's/#FFFFFF/#0A1418/I' $RES/values/ic_launcher_background.xml || true
+          # home-screen widget + the plugin that feeds it (Java), registered in MainActivity
+          cp ../android-res/java/*.java android/app/src/main/java/ma/family/salat/
+          sed -i 's#</application>#    <receiver android:name=".SalatWidgetProvider" android:exported="true">\n            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>\n            <meta-data android:name="android.appwidget.provider" android:resource="@xml/salat_widget_info" />\n        </receiver>\n    </application>#' android/app/src/main/AndroidManifest.xml          [ -f $RES/values/ic_launcher_background.xml ] && sed -i 's/#FFFFFF/#0A1418/I' $RES/values/ic_launcher_background.xml || true
           # permissions: notifications, exact alarms (adhan on time), boot (re-schedule after restart)
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' $M

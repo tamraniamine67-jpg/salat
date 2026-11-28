@@ -154,7 +154,8 @@
       <label>💾 L-ma3loumat dyalek</label>
       <div class="tools"><button class="bt gh" id="psExp">⬇ Sauvegarde</button><button class="bt gh" id="psImp">⬆ Rjje3 sauvegarde</button></div>
       <div class="note">Kolchi (salawat, medalyat, jawahir…) m7fouz ghir f had t-tilifoun. Dir sauvegarde mn wa9t l wa9t.</div>
-      <button class="bt bigb" id="psOk" style="margin-top:18px">✓ Safi</button></div>`;
+      <div class="note" style="margin-top:14px">Sout l-adan: Aaqib Azeez — Wikimedia Commons (CC BY-SA 4.0).</div>
+      <button class="bt bigb" id="psOk" style="margin-top:12px">✓ Safi</button></div>`;
     document.body.appendChild(el);
     const q = el.querySelector('#psQ'), res = el.querySelector('#psRes'); let qt = null;
     el.querySelector('#psGps').onclick = async () => {
@@ -257,7 +258,7 @@
   async function nativeSetup() {
     if (!LN) return;
     try {
-      await LN.createChannel({ id: 'adhan2', name: 'L-adan', description: 'L-adan f wa9t kol salat', importance: 5, visibility: 1, sound: 'adhan.mp3', vibration: true, lights: true, lightColor: '#34D399' });
+      await LN.createChannel({ id: 'adhan3', name: 'L-adan', description: 'L-adan f wa9t kol salat', importance: 5, visibility: 1, sound: 'adhan.mp3', vibration: true, lights: true, lightColor: '#34D399' });
       await LN.createChannel({ id: 'wudu', name: 'Rappel l-wudu', description: 'Chi d9aye9 9bel l-adan', importance: 4, visibility: 1, vibration: true });
       await LN.registerActionTypes({ types: [{ id: 'PRAY', actions: [{ id: 'sallit', title: 'Sallit ✓' }] }] });
       LN.addListener('localNotificationActionPerformed', a => {
@@ -279,7 +280,7 @@
       const now = new Date(), list = [], keys = Object.keys(NM);
       (window.SALAT.days || []).slice(0, 16).forEach((d, di) => keys.forEach((k, ki) => {
         const t = new Date(d.date + 'T' + d[k] + ':00'), fri = k === 'Dhuhr' && t.getDay() === 5, nm = fri ? ['Jumu3a', 'الجمعة'] : NM[k], base = (di * 10 + ki) * 2 + 1000;
-        if (t > now) list.push({ id: base, title: `🕌 ${nm[0]} · ${d[k]} — ${nm[1]}`, body: 'Daba l-adan. 9oum tsalli, t9abbal Allah', channelId: 'adhan2', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
+        if (t > now) list.push({ id: base, title: `🕌 ${nm[0]} · ${d[k]} — ${nm[1]}`, body: 'Daba l-adan. 9oum tsalli, t9abbal Allah', channelId: 'adhan3', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
         const w = new Date(t - (cfg.wudu || 0) * 6e4);
         if (cfg.wudu && w > now) list.push({ id: base + 1, title: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, body: 'Sir twdda daba.', channelId: 'wudu', schedule: { at: w, allowWhileIdle: true }, smallIcon: 'ic_stat_salat', iconColor: '#38BDF8' });
       }));
@@ -288,6 +289,13 @@
     } catch (e) { toast2('⚠️ Ma t9derch nbrmej l-adan'); }
   }
   window.pwaNativeSchedule = nativeSchedule;
+  function widgetPush() {
+    const W = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.SalatWidget; if (!W) return;
+    const t = ymd(new Date()), days = (window.SALAT.days || []).filter(d => d.date >= t).slice(0, 3);
+    let streak = ''; try { const s = typeof window.currentStreak === 'function' ? window.currentStreak() : 0; streak = s ? '🔥 ' + s + ' yom' : ''; } catch (e) {}
+    W.update({ data: JSON.stringify({ city: cfg.city, streak, days }) }).catch(() => {});
+  }
+  window.pwaWidget = widgetPush;
 
   /* ---------- iPhone (and any phone): the next 30 days of prayers in the Calendar, each with an alarm that rings even when the app is closed ---------- */
   window.pwaCalendar = function () {
@@ -311,8 +319,8 @@
   };
   if (NATIVE) {
     if (LS.get('salat_cfg', null) === null) cfg.notify = true;   // the app is installed for the adhan: on by default
-    nativeSetup().then(nativeSchedule);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { window.pwaBuild(); nativeSchedule(); } });
+    nativeSetup().then(nativeSchedule).then(widgetPush); setInterval(widgetPush, 10 * 6e4);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { window.pwaBuild(); nativeSchedule(); setTimeout(widgetPush, 1500); } else widgetPush(); });
   }
   window.pwaExactAlarm = async () => { try { await LN.changeExactNotificationSetting(); } catch (e) {} };
 
