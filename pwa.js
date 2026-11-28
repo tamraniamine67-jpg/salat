@@ -204,7 +204,7 @@
 
   /* ---------- prayer alerts (while the app is open / in background on Android) ---------- */
   const APK = 'https://github.com/tamraniamine67-jpg/salat/releases/latest/download/Salat.apk';
-  const APK_READY = false;   // build.ps1 turns this on once the Android app is published
+  const APK_READY = true;   // build.ps1 turns this on once the Android app is published
   const NM = { Fajr: ['Sbe7', 'الفجر'], Dhuhr: ['Dohr', 'الظهر'], Asr: ['3asr', 'العصر'], Maghrib: ['Lmaghrib', 'المغرب'], Isha: ['L3cha', 'العشاء'] };
   async function notify(title, body, tag) {
     try {
