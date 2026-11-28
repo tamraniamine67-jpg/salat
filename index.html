@@ -498,6 +498,18 @@
   .wxh { flex: none; width: 52px; text-align: center; padding: 6px 0; border-radius: 12px; background: rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 1px; }
   .wxh span { font-size: 11px; color: var(--muted); } .wxh b { font-size: 19px; } .wxh em { font-style: normal; font-weight: 700; font-size: 13px; } .wxh i { font-style: normal; font-size: 10px; color: #7dd3fc; min-height: 13px; }
   .wxft { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--muted); } .wxft .bt { padding: 4px 9px; font-size: 13px; }
+  /* qibla full screen */
+  .qfull { position: fixed; inset: 0; z-index: 70; background: rgba(3,8,10,.94); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); animation: fade .25s; }
+  .qbox { width: 100%; max-width: 420px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .qtop { width: 100%; display: grid; grid-template-columns: 1fr auto; align-items: center; text-align: left; } .qtop b { font-size: 20px; } .qtop span { grid-column: 1; color: var(--muted); font-size: 13px; }
+  .qtop .qx { grid-column: 2; grid-row: 1 / span 2; background: rgba(255,255,255,.08); border: 1px solid var(--line); color: var(--text); width: 40px; height: 40px; border-radius: 50%; font-size: 22px; line-height: 1; }
+  .qbig { width: min(86vw, 340px); height: auto; filter: drop-shadow(0 12px 30px rgba(0,0,0,.5)); }
+  .qbig #qBigDial { transition: transform .12s linear; }
+  .qst { font-size: 22px; font-weight: 800; min-height: 30px; } .qst b { color: var(--gold); }
+  .qfull.ok .qst { color: var(--green); } .qfull.ok .qbig { filter: drop-shadow(0 0 26px rgba(52,211,153,.55)); }
+  .qhd { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .qtip { color: var(--muted); font-size: 12.5px; line-height: 1.45; max-width: 340px; }
+  .qcal { font-size: 13px; padding: 8px 12px; border-radius: 12px; background: rgba(250,204,21,.1); border: 1px solid rgba(250,204,21,.4); color: #fde68a; }
   /* phone (PWA) */
   html, body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
   main { padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: calc(90px + env(safe-area-inset-bottom)); padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
@@ -584,7 +596,7 @@
           <circle cx="75" cy="75" r="5" fill="#e8edf2"/>
         </svg>
         <div class="deg" id="qDeg"></div><div class="txt" id="qTxt"></div>
-        <button class="bt qbtn" id="qLive" hidden>🧭 Boussole (dour b t-tilifoun)</button>
+        <button class="bt qbtn" id="qLive" hidden>🧭 L9a l-qibla b l-boussole</button>
       </section>
     </div>
     <section class="card" id="statsCard"><h2>Statistiques <span id="stSince"></span></h2>
@@ -698,7 +710,7 @@
   <div class="foot" id="foot"></div>
 </main>
 <div class="toast" id="toast"></div>
-<script src="pwa.js?v=20261129000950"></script>
+<script src="pwa.js?v=20261129001534"></script>
 <script>
   const PORT = 47811, SERVER = 'http://127.0.0.1:' + PORT + '/';
   const LIVE = true;   // phone: the "files" are on the phone (pwa.js)
@@ -804,8 +816,7 @@
     const q = data.qibla || 0;
     $('needle').setAttribute('transform', `rotate(${q} 75 75)`);
     $('qDeg').textContent = q + '°';
-    if (!qOn) $('qTxt').textContent = 'mn chamal, f ' + DIRS[Math.round(q / 45) % 8] + ((qSensor && qTouch) ? ' · click 3la 🧭 l-ta7t' : ' (dir l-boussole dyal tilifoun)');
-    else qDraw();
+    $('qTxt').textContent = 'mn chamal, f ' + DIRS[Math.round(q / 45) % 8] + ' · ' + qKm().toLocaleString('fr-FR') + ' km l Makka' + ((qSensor && qTouch) ? '' : ' (dir l-boussole dyal tilifoun)');
     $('qCity').textContent = data.city;
     $('foot').innerHTML = `${data.method} · 3asr: ${data.asr}${data.wudu ? ' · rappel l-wudu ' + data.wudu + ' d9 9bel' : ''}<br>${LIVE ? '⚙ fo9 bach tbddel l-mdina wla l-méthode' : 'Bach tbddel l-mdina wla l-méthode: ⚙ f l-widget'}`;
     $('friday').hidden = now.getDay() !== 5;
@@ -1802,40 +1813,80 @@
     renderSouq();
   };
 
-  /* ---------- Qibla boussole: on a phone the dial turns with the phone (compass sensor), green + vibration when you face the Kaaba ---------- */
-  let qOn = false, qHead = null, qAligned = false, qSmooth = null;
-  const qSensor = 'ondeviceorientationabsolute' in window || 'DeviceOrientationEvent' in window;
+  /* ---------- Qibla boussole (phones): full screen, tilt-compensated compass, the Kaaba drawn on the dial, green + vibration when you face it ---------- */
+  const KAABA = [21.4225, 39.8262];
+  const qSensor = typeof DeviceOrientationEvent !== 'undefined';
   const qTouch = matchMedia('(pointer: coarse)').matches;
   if (qSensor && qTouch) $('qLive').hidden = false;
+  const qKm = () => { if (!data) return 0; const r = Math.PI / 180, dA = (KAABA[0] - data.lat) * r, dO = (KAABA[1] - data.lng) * r, h = Math.sin(dA / 2) ** 2 + Math.cos(data.lat * r) * Math.cos(KAABA[0] * r) * Math.sin(dO / 2) ** 2; return Math.round(6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))); };
+  // W3C compass heading from alpha/beta/gamma: correct even when the phone is tilted
+  function qTiltHeading(alpha, beta, gamma) {
+    const d = Math.PI / 180, a = alpha * d, b = beta * d, g = gamma * d;
+    const rA = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g), rB = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
+    let h = Math.atan(rA / rB); if (rB < 0) h += Math.PI; else if (rA < 0) h += 2 * Math.PI;
+    return h / d;
+  }
+  let qOn = false, qEl = null, qHead = null, qShown = 0, qAligned = false, qLast = 0, qAcc = null, qGotAbs = false;
   function qHeading(e) {
     let h = null;
-    if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;   // iPhone
-    else if (e.absolute && e.alpha != null) h = 360 - e.alpha;                    // Android
-    if (h == null) return;
+    if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) { h = e.webkitCompassHeading; qAcc = e.webkitCompassAccuracy; }   // iPhone (already tilt-compensated)
+    else if (e.absolute && e.alpha != null) {                                                                                                     // Android: absolute = real north
+      qGotAbs = true;
+      h = (Math.abs(e.beta) < 25 && Math.abs(e.gamma) < 25) || e.beta == null ? 360 - e.alpha : qTiltHeading(e.alpha, e.beta, e.gamma);
+    }
+    if (h == null || isNaN(h)) return;
     const so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
     h = (h + so + 360) % 360;
-    // smooth the jitter (shortest way round the circle)
-    if (qSmooth == null) qSmooth = h; else { let d = ((h - qSmooth + 540) % 360) - 180; qSmooth = (qSmooth + d * 0.25 + 360) % 360; }
-    qHead = qSmooth; qDraw();
+    // smooth the jitter along the shortest way round, and keep the dial angle continuous (no 360° spin at north)
+    if (qHead == null) { qHead = h; qShown = -h; } else { const dd = ((h - qHead + 540) % 360) - 180; qHead = (qHead + dd * 0.3 + 360) % 360; qShown -= dd * 0.3; }
+    qLast = Date.now(); qDraw();
+  }
+  function qBuild() {
+    const q = (data && data.qibla) || 0; let ticks = '';
+    for (let i = 0; i < 360; i += 5) { const big = i % 30 === 0, r1 = big ? 122 : 127; ticks += `<line x1="150" y1="${150 - r1}" x2="150" y2="${150 - 133}" transform="rotate(${i} 150 150)" stroke="${big ? '#8fa3ad' : '#3a4d54'}" stroke-width="${big ? 2 : 1}"/>`; }
+    const lbl = [['N', 0, '#e9c46a'], ['E', 90, '#c7d2d9'], ['S', 180, '#c7d2d9'], ['O', 270, '#c7d2d9']].map(([t, a, c]) => `<text x="150" y="44" transform="rotate(${a} 150 150)" text-anchor="middle" font-size="19" font-weight="800" fill="${c}" font-family="Segoe UI, sans-serif">${t}</text>`).join('');
+    const deg = [30, 60, 120, 150, 210, 240, 300, 330].map(a => `<text x="150" y="40" transform="rotate(${a} 150 150)" text-anchor="middle" font-size="10" fill="#5c6b73" font-family="Segoe UI, sans-serif">${a}</text>`).join('');
+    return `<svg viewBox="0 0 300 300" class="qbig">
+      <defs><radialGradient id="qbg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#16302a"/><stop offset="1" stop-color="#0a1418"/></radialGradient></defs>
+      <circle cx="150" cy="150" r="140" fill="url(#qbg)" stroke="#24383d" stroke-width="3" id="qBigRim"/>
+      <g id="qBigDial">${ticks}${lbl}${deg}
+        <g transform="rotate(${q} 150 150)"><path d="M150 46 L150 150" stroke="#34d399" stroke-width="3" stroke-dasharray="4 5" opacity=".55"/>
+          <circle cx="150" cy="58" r="17" fill="#0b1a16" stroke="#e9c46a" stroke-width="2"/><rect x="141" y="49" width="18" height="18" rx="2" fill="#111" stroke="#e9c46a" stroke-width="1.4"/><rect x="141" y="54" width="18" height="2.6" fill="#e9c46a"/></g></g>
+      <path d="M150 6 L161 26 L139 26 Z" fill="#e8edf2"/><circle cx="150" cy="150" r="6" fill="#e8edf2"/>
+      <path d="M150 104 L162 150 L150 140 L138 150 Z" fill="#e8edf2" opacity=".9"/></svg>`;
   }
   function qDraw() {
-    const q = (data && data.qibla) || 0;
-    if (!qOn || qHead == null) { $('qDial').removeAttribute('transform'); return; }
-    $('qDial').setAttribute('transform', `rotate(${(-qHead).toFixed(1)} 75 75)`);
-    const off = ((q - qHead + 540) % 360) - 180, ok = Math.abs(off) <= 4;
-    $('qRim').setAttribute('stroke', ok ? '#34d399' : '#24383d'); $('qRim').setAttribute('stroke-width', ok ? 4 : 2);
-    $('qDeg').textContent = ok ? '✓ Qibla' : `${Math.abs(Math.round(off))}° ${off > 0 ? '→ limen' : '← lisser'}`;
-    $('qDeg').style.color = ok ? 'var(--green)' : '';
-    $('qTxt').textContent = ok ? 'Nta mwajjeh l l-Ka3ba 🕋' : 'Dour b rassek 7tta yweli l-khatt l-fou9 3la 🕋 · 7et t-tilifoun mbat7';
-    if (ok && !qAligned && navigator.vibrate) navigator.vibrate(80);
+    if (!qEl) return;
+    const q = (data && data.qibla) || 0, dial = qEl.querySelector('#qBigDial');
+    if (qHead == null) return;
+    dial.setAttribute('transform', `rotate(${qShown.toFixed(1)} 150 150)`);
+    const off = ((q - qHead + 540) % 360) - 180, ok = Math.abs(off) <= 3;
+    qEl.classList.toggle('ok', ok);
+    qEl.querySelector('#qBigRim').setAttribute('stroke', ok ? '#34d399' : '#24383d');
+    qEl.querySelector('.qst').innerHTML = ok ? '✓ Nta mwajjeh l l-Qibla' : `Dour <b>${Math.abs(Math.round(off))}°</b> ${off > 0 ? 'l limen ↻' : 'l lisser ↺'}`;
+    qEl.querySelector('.qhd').textContent = `T-tilifoun: ${Math.round(qHead)}° · L-qibla: ${q}°`;
+    const bad = qAcc != null && (qAcc < 0 || qAcc > 25);
+    qEl.querySelector('.qcal').hidden = !bad;
+    if (ok && !qAligned && navigator.vibrate) navigator.vibrate([60, 40, 60]);
     qAligned = ok;
   }
+  function qStop() {
+    qOn = false; window.removeEventListener('deviceorientationabsolute', qHeading); window.removeEventListener('deviceorientation', qHeading);
+    if (qEl) qEl.remove(); qEl = null; qHead = null; qAligned = false;
+  }
   $('qLive').onclick = async () => {
-    if (qOn) { qOn = false; qHead = null; qSmooth = null; window.removeEventListener('deviceorientationabsolute', qHeading); window.removeEventListener('deviceorientation', qHeading); $('qTop').setAttribute('opacity', 0); $('qRim').setAttribute('stroke', '#24383d'); $('qDeg').style.color = ''; $('qLive').textContent = '🧭 Boussole (dour b t-tilifoun)'; renderStatic(); return; }
-    try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { const p = await DeviceOrientationEvent.requestPermission(); if (p !== 'granted') { toast('Khass l-idn dyal l-boussole'); return; } } } catch (e) {}
-    qOn = true; $('qTop').setAttribute('opacity', 1); $('qLive').textContent = '✋ Wqqef l-boussole';
-    if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', qHeading); else window.addEventListener('deviceorientation', qHeading);
-    setTimeout(() => { if (qOn && qHead == null) toast('Ma l9itch l-boussole f had l-appareil'); }, 2500);
+    try { if (typeof DeviceOrientationEvent.requestPermission === 'function') { const p = await DeviceOrientationEvent.requestPermission(); if (p !== 'granted') { toast('Khass l-idn dyal l-boussole (Réglages › Safari › Mouvement et orientation)'); return; } } } catch (e) {}
+    qStop(); qOn = true; qGotAbs = false; qAcc = null; qLast = 0;
+    qEl = document.createElement('div'); qEl.className = 'qfull';
+    qEl.innerHTML = `<div class="qbox"><div class="qtop"><b>🕋 L-Qibla</b><span>${data ? data.city : ''} · ${qKm().toLocaleString('fr-FR')} km l Makka</span><button class="qx" aria-label="Sedd">×</button></div>
+      ${qBuild()}<div class="qst">Kan9ra l-boussole…</div><div class="qhd"></div>
+      <div class="qtip">Chedd t-tilifoun mbat7 9eddamek, b3id 3la l-7did w l-haut-parleurs. Dour b rassek 7tta yweli s-sahm l-fou9 3la 🕋.</div>
+      <div class="qcal" hidden>⚠️ L-boussole ma mdbtach: 7errek t-tilifoun f chkl <b>8</b> f l-hwa chi tlata d l-mrrat.</div></div>`;
+    document.body.appendChild(qEl);
+    qEl.querySelector('.qx').onclick = qStop;
+    window.addEventListener('deviceorientationabsolute', qHeading);
+    window.addEventListener('deviceorientation', qHeading);
+    setTimeout(() => { if (qOn && qEl && !qLast) qEl.querySelector('.qst').textContent = qGotAbs ? 'Kan9ra…' : '⚠️ Had t-tilifoun ma 3tach l-boussole. 3tamed 3la d-daraja: ' + ((data && data.qibla) || 0) + '° mn chamal.'; }, 3000);
   };
 
   /* ---------- Blasa: the Salat service asks Windows where the PC is (every 15 min + click on the city) ---------- */
