@@ -41,12 +41,8 @@ jobs:
           RES=android/app/src/main/res
           mkdir -p $RES/raw $RES/drawable
           [ -f www/adhan.mp3 ] && cp www/adhan.mp3 $RES/raw/adhan.mp3 || echo "no adhan.mp3 yet: default sound"
-          cp ../android-res/ic_stat_salat.xml $RES/drawable/
-          # app icon (all densities)
-          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do n=${d%%:*}; s=${d##*:}; f=$(( s * 9 / 4 ))
-            convert ../icon-512.png -resize ${s}x${s} $RES/mipmap-$n/ic_launcher.png
-            convert ../icon-512.png -resize ${s}x${s} $RES/mipmap-$n/ic_launcher_round.png
-            convert ../icon-maskable.png -resize ${f}x${f} $RES/mipmap-$n/ic_launcher_foreground.png; done
+          # app icon (all densities) + notification icon, made on the PC (pwa\make-icons.ps1)
+          cp -r ../android-res/res/. $RES/
           [ -f $RES/values/ic_launcher_background.xml ] && sed -i 's/#FFFFFF/#0A1418/I' $RES/values/ic_launcher_background.xml || true
           # permissions: notifications, exact alarms (adhan on time), boot (re-schedule after restart)
           M=android/app/src/main/AndroidManifest.xml
