@@ -3,6 +3,11 @@
   "appName": "Salat",
   "webDir": "www",
   "backgroundColor": "#0a1418",
+  "server": {
+    "url": "https://tamraniamine67-jpg.github.io/salat/",
+    "allowNavigation": ["tamraniamine67-jpg.github.io"],
+    "errorPath": "index.html"
+  },
   "android": { "allowMixedContent": false },
   "plugins": {
     "LocalNotifications": { "smallIcon": "ic_stat_salat", "iconColor": "#34D399", "sound": "adhan.mp3" }

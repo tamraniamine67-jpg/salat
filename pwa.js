@@ -317,11 +317,24 @@
   window.pwaExactAlarm = async () => { try { await LN.changeExactNotificationSetting(); } catch (e) {} };
 
   /* ---------- offline + updates ---------- */
-  if ('serviceWorker' in navigator && !NATIVE) {
+  // every phone updates itself from the link: checks when the app opens / comes back, and every 15 min; then reloads quietly
+  if ('serviceWorker' in navigator) {
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    const doReload = () => { if (reloading) return; reloading = true; try { sessionStorage.setItem('salat_updated', '1'); } catch (e) {} location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl) return;   // first install, not an update
+      if (document.querySelector('.pset, .celebrate')) { window._needReload = true; return; }   // never in the middle of something
+      doReload();
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && window._needReload) doReload(); });
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').then(reg => {
-        reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast2('✨ Kayna version jdida — sedd l-app w 7ellha'); }); });
+        const check = () => reg.update().catch(() => {});
+        setInterval(check, 15 * 60e3);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
       }).catch(() => {});
+      try { if (sessionStorage.getItem('salat_updated')) { sessionStorage.removeItem('salat_updated'); setTimeout(() => toast2('✨ L-app tjeddat'), 1200); } } catch (e) {}
     });
   }
 
