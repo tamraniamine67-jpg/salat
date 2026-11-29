@@ -4,7 +4,7 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'pwa.js', 'adhan.mp3', 'capacitor.config.json', 'android-res/**', '.github/workflows/android.yml']
+    paths: ['index.html', 'pwa.js', 'i18n.js', 'adhan.mp3', 'capacitor.config.json', 'android-res/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
       - name: Web files
         run: |
           mkdir -p app/www
-          cp index.html pwa.js manifest.webmanifest icon-*.png apple-touch-icon.png app/www/
+          cp index.html pwa.js i18n*.js manifest.webmanifest icon-*.png apple-touch-icon.png app/www/
           [ -f adhan.mp3 ] && cp adhan.mp3 app/www/ || true
           cp capacitor.config.json app/
 

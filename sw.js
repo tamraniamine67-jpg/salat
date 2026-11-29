@@ -1,6 +1,6 @@
 /* Salat offline: the app itself is cached; the weather and place search use the internet when there is one. */
-const V = 'salat-20261129001823';
-const CORE = ['./', 'index.html', 'pwa.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png', 'adhan.mp3'];
+const V = 'salat-20261129180255';
+const CORE = ['./', 'index.html', 'pwa.js', 'i18n.js', 'i18n-dict.js', 'i18n-dict2.js', 'i18n-dict3.js', 'i18n-dict4.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png', 'adhan.mp3'];
 // a new version: take the fresh files from the network (not an old HTTP cache), then replace the old version at once
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

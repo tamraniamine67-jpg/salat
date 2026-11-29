@@ -130,6 +130,7 @@
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
   function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+  const TT = s => (window.T ? window.T(s) : s);   // chosen language
   function toast2(m) { if (window.toast) window.toast(m); }
   window.openSettings = function (first) {
     document.querySelectorAll('.pset').forEach(e => e.remove());
@@ -228,7 +229,7 @@
       const t = new Date(d.date + 'T' + d[k] + ':00'), jum = k === 'Dhuhr' && now.getDay() === 5, nm = jum ? ['Jumu3a', 'الجمعة'] : NM[k];
       const ev = [{ id: d.date + k, at: t, ti: `🕌 Daba l-adan dyal ${nm[0]} · ${d[k]}`, bo: `${nm[1]} — 9oum tsalli. T9abbal Allah` }];
       if (cfg.wudu) ev.push({ id: d.date + k + 'w', at: new Date(t - cfg.wudu * 6e4), ti: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, bo: 'Sir twdda daba.' });
-      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; notify(e.ti, e.bo, e.id); toast2(e.ti); if (e.id.endsWith('w')) beep(); else playAdhan(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
+      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; notify(TT(e.ti), TT(e.bo), e.id); toast2(e.ti); if (e.id.endsWith('w')) beep(); else playAdhan(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
     }
     const keep = {}; Object.keys(fired).filter(k => k >= ymd(new Date(now - 864e5))).forEach(k => keep[k] = 1); LS.set('salat_fired', keep);
   }
@@ -258,9 +259,9 @@
   async function nativeSetup() {
     if (!LN) return;
     try {
-      await LN.createChannel({ id: 'adhan3', name: 'L-adan', description: 'L-adan f wa9t kol salat', importance: 5, visibility: 1, sound: 'adhan.mp3', vibration: true, lights: true, lightColor: '#34D399' });
-      await LN.createChannel({ id: 'wudu', name: 'Rappel l-wudu', description: 'Chi d9aye9 9bel l-adan', importance: 4, visibility: 1, vibration: true });
-      await LN.registerActionTypes({ types: [{ id: 'PRAY', actions: [{ id: 'sallit', title: 'Sallit ✓' }] }] });
+      await LN.createChannel({ id: 'adhan3', name: TT('L-adan'), description: TT('L-adan f wa9t kol salat'), importance: 5, visibility: 1, sound: 'adhan.mp3', vibration: true, lights: true, lightColor: '#34D399' });
+      await LN.createChannel({ id: 'wudu', name: TT('Rappel l-wudu'), description: TT('Chi d9aye9 9bel l-adan'), importance: 4, visibility: 1, vibration: true });
+      await LN.registerActionTypes({ types: [{ id: 'PRAY', actions: [{ id: 'sallit', title: TT('Sallit ✓') }] }] });
       LN.addListener('localNotificationActionPerformed', a => {
         const x = a && a.notification && a.notification.extra; if (!x || !x.k) return;
         if (a.actionId === 'sallit') {
@@ -280,9 +281,9 @@
       const now = new Date(), list = [], keys = Object.keys(NM);
       (window.SALAT.days || []).slice(0, 16).forEach((d, di) => keys.forEach((k, ki) => {
         const t = new Date(d.date + 'T' + d[k] + ':00'), fri = k === 'Dhuhr' && t.getDay() === 5, nm = fri ? ['Jumu3a', 'الجمعة'] : NM[k], base = (di * 10 + ki) * 2 + 1000;
-        if (t > now) list.push({ id: base, title: `🕌 ${nm[0]} · ${d[k]} — ${nm[1]}`, body: 'Daba l-adan. 9oum tsalli, t9abbal Allah', channelId: 'adhan3', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
+        if (t > now) list.push({ id: base, title: `🕌 ${TT(nm[0])} · ${d[k]} — ${nm[1]}`, body: TT('Daba l-adan. 9oum tsalli, t9abbal Allah'), channelId: 'adhan3', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
         const w = new Date(t - (cfg.wudu || 0) * 6e4);
-        if (cfg.wudu && w > now) list.push({ id: base + 1, title: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, body: 'Sir twdda daba.', channelId: 'wudu', schedule: { at: w, allowWhileIdle: true }, smallIcon: 'ic_stat_salat', iconColor: '#38BDF8' });
+        if (cfg.wudu && w > now) list.push({ id: base + 1, title: TT(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`), body: TT('Sir twdda daba.'), channelId: 'wudu', schedule: { at: w, allowWhileIdle: true }, smallIcon: 'ic_stat_salat', iconColor: '#38BDF8' });
       }));
       if (list.length) await LN.schedule({ notifications: list });
       try { const ex = await LN.checkExactNotificationSetting(); if (ex && ex.exact_alarm && ex.exact_alarm !== 'granted') toast2('⏰ Bach yji l-adan f d-d9i9a: 3ti l-idn "Alarmes et rappels" f ⚙'); } catch (e) {}
@@ -292,8 +293,8 @@
   function widgetPush() {
     const W = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.SalatWidget; if (!W) return;
     const t = ymd(new Date()), days = (window.SALAT.days || []).filter(d => d.date >= t).slice(0, 3);
-    let streak = ''; try { const s = typeof window.currentStreak === 'function' ? window.currentStreak() : 0; streak = s ? '🔥 ' + s + ' yom' : ''; } catch (e) {}
-    W.update({ data: JSON.stringify({ city: cfg.city, streak, days }) }).catch(() => {});
+    let streak = ''; try { const s = typeof window.currentStreak === 'function' ? window.currentStreak() : 0; streak = s ? '🔥 ' + s + ' ' + TT('yom') : ''; } catch (e) {}
+    W.update({ data: JSON.stringify({ city: cfg.city, streak: TT(streak), days, names: Object.keys(NM).map(k => TT(NM[k][0])), friday: TT('Jumu3a'), today: TT('lyoum'), tomorrow: TT('ghedda'), left: TT('BA9I') }) }).catch(() => {});
   }
   window.pwaWidget = widgetPush;
 
@@ -305,9 +306,9 @@
       const t = new Date(d.date + 'T' + d[k] + ':00'); if (t < now) return;
       const fri = k === 'Dhuhr' && t.getDay() === 5, nm = fri ? ['Jumu3a', 'الجمعة'] : NM[k];
       L.push('BEGIN:VEVENT', `UID:salat-${d.date}-${k}@salat.family`, 'DTSTAMP:' + z(now), 'DTSTART:' + z(t), 'DTEND:' + z(new Date(+t + 10 * 6e4)),
-        'SUMMARY:' + esc2(`🕌 ${nm[0]} · ${nm[1]}`), 'DESCRIPTION:' + esc2(`Wa9t ${nm[0]} f ${cfg.city}. 9oum tsalli, t9abbal Allah.`), 'TRANSP:TRANSPARENT',
-        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(`🕌 Daba l-adan dyal ${nm[0]}`), 'TRIGGER:PT0S', 'END:VALARM');
-      if (cfg.wudu) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`), `TRIGGER:-PT${cfg.wudu}M`, 'END:VALARM');
+        'SUMMARY:' + esc2(`🕌 ${TT(nm[0])} · ${nm[1]}`), 'DESCRIPTION:' + esc2(TT(`Wa9t ${nm[0]} f ${cfg.city}. 9oum tsalli, t9abbal Allah.`)), 'TRANSP:TRANSPARENT',
+        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(TT(`🕌 Daba l-adan dyal ${nm[0]}`)), 'TRIGGER:PT0S', 'END:VALARM');
+      if (cfg.wudu) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(TT(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`)), `TRIGGER:-PT${cfg.wudu}M`, 'END:VALARM');
       L.push('END:VEVENT');
     }));
     L.push('END:VCALENDAR');

@@ -70,7 +70,10 @@ public class SalatWidgetProvider extends AppWidgetProvider {
                     if (t > now) { nk = k; next = t; nDate = d.getString("date"); nTime = d.getString(KEYS[k]); break outer; }
                 }
             }
+            JSONArray names = o.optJSONArray("names");
+            v.setTextViewText(R.id.w_left, o.optString("left", "BA9I"));
             for (int i = 0; i < 5; i++) {
+                if (names != null) v.setTextViewText(NAMES[i], names.optString(i, DZ[i]));
                 boolean hi = nk == i && today.equals(nDate);
                 v.setTextViewText(TIMES[i], td.getString(KEYS[i]));
                 v.setTextColor(TIMES[i], hi ? 0xFFE9C46A : 0xFFE8EDF2);
@@ -79,7 +82,7 @@ public class SalatWidgetProvider extends AppWidgetProvider {
             if (nk >= 0) {
                 boolean fri = nk == 1 && atDay(next) == Calendar.FRIDAY;
                 v.setTextViewText(R.id.w_ar, fri ? "الجمعة" : AR[nk]);
-                v.setTextViewText(R.id.w_next, (fri ? "Jumu3a" : DZ[nk]) + " · " + (today.equals(nDate) ? "lyoum " : "ghedda ") + nTime);
+                v.setTextViewText(R.id.w_next, (fri ? o.optString("friday", "Jumu3a") : names != null ? names.optString(nk, DZ[nk]) : DZ[nk]) + " · " + (today.equals(nDate) ? o.optString("today", "lyoum") : o.optString("tomorrow", "ghedda")) + " " + nTime);
                 if (Build.VERSION.SDK_INT >= 24) {
                     v.setChronometer(R.id.w_count, SystemClock.elapsedRealtime() + (next - now), null, true);
                     v.setChronometerCountDown(R.id.w_count, true);
