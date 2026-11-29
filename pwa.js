@@ -1,4 +1,4 @@
-/* Salat — phone version (PWA). Everything stays on the phone: no account, no server.
+/* Salat — phone version (PWA). Everything stays on the phone: no account. Only the closed-app reminders use a small server (Salat/push), which gets the moments to ring and nothing else.
    - prayer times are calculated here (same astronomy as praytimes.org, like the PC app)
    - the app's data files live in localStorage (prayed.json, quran.json, shop.json, ...)
    - settings (place, method, 3asr), GPS, alerts while the app is open, backup / restore */
@@ -96,6 +96,7 @@
     LS.set('salat_cfg', cfg); window.pwaBuild();
     LS.set('salat_f_location.json', { at: new Date().toISOString().slice(0, 19).replace('T', ' '), ok: true, status: 'applied', city: cfg.city, from, name: cfg.city, lat: cfg.lat, lng: cfg.lng, acc: 0, dist: 0, auto: true, precise: true, tzWarn: false });
     if (window.pwaRefresh) window.pwaRefresh();
+    pushSync();
   }
   window.pwaLocate = async () => {
     try {
@@ -147,9 +148,10 @@
       <div class="note">F l-Maghrib, l-hijri kaykoun ghaliban <b>-1</b> 3la s-Sa3oudiya (rou2yat l-hilal).</div>
       <label>🔔 Tanbih</label>
       <div class="row"><select id="psW">${[0, 5, 10, 15, 20].map(v => `<option value="${v}" ${v == cfg.wudu ? 'selected' : ''}>${v ? 'Wudu: ' + v + ' d9 9bel' : 'Bla rappel l-wudu'}</option>`).join('')}</select>
-        <button class="bt ${cfg.notify ? '' : 'gh'}" id="psN">${cfg.notify ? '🔔 Mch3oul' : '🔕 Ch3el l-adan'}</button></div>
+        <button class="bt ${alertsOn() ? '' : 'gh'}" id="psN">${alertsOn() ? '🔔 Mch3oul' : '🔕 Ch3el l-adan'}</button></div>
       ${window.PWA_NATIVE ? `<div class="note">L-adan kayji f wa9to 7tta w l-app msdouda. Ila ja m3e2ttel: <button class="bt gh" id="psEx" style="padding:4px 10px;font-size:12px">⏰ 3ti l-idn "Alarmes et rappels"</button></div>`
         : (APK_READY && /android/i.test(navigator.userAgent)) ? `<div class="note">Bach yji l-adan kamel 7tta w l-app msdouda: <a href="${APK}" style="color:var(--gold);font-weight:700">📥 7ammel l-app Android</a></div>`
+        : canPush() ? `<div class="note" id="psPush">${esc(pushNote())}</div>`
         : `<div class="note">L-adan kamel kaykhdem mlli tkoun l-app m7loula. Bach yrenn t-tilifoun f kol salat 7tta w l-app msdouda:</div>`}
       ${window.PWA_NATIVE ? '' : `<button class="bt bigb gh" id="psCal">📅 Zid l-aw9at l l-Calendrier (30 yom, b rappel f kol salat)</button><div class="note">${LS.get('salat_cal', '') ? 'Akhir mrra: ' + LS.get('salat_cal', '') + ' · ' : ''}3awed kol chhar (wla ila bddelti l-blasa).</div>`}
       <label>💾 L-ma3loumat dyalek</label>
@@ -178,11 +180,11 @@
     el.querySelector('#psAsr').onclick = e => { const b = e.target.closest('button'); if (!b) return; el.querySelectorAll('#psAsr button').forEach(x => x.classList.toggle('on', x === b)); };
     el.querySelector('#psN').onclick = async () => {
       const b = el.querySelector('#psN');
-      if (cfg.notify) { cfg.notify = false; b.textContent = '🔕 Ch3el l-adan'; b.classList.add('gh'); LS.set('salat_cfg', cfg); if (NATIVE) nativeSchedule(); return; }
+      if (alertsOn()) { cfg.notify = false; b.textContent = '🔕 Ch3el l-adan'; b.classList.add('gh'); LS.set('salat_cfg', cfg); if (NATIVE) nativeSchedule(); else await pushOff(); showPushNote(); return; }
       if (NATIVE) { cfg.notify = true; LS.set('salat_cfg', cfg); b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); nativeSchedule(); return; }
       if (!('Notification' in window)) { toast2('3la iPhone: zid l-app l l-écran d\'accueil 9bel'); cfg.notify = true; b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); return; }
       const p = await Notification.requestPermission();
-      if (p === 'granted') { cfg.notify = true; b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); notify('🕌 Salat', 'Mzyan! Ghadi nfakkrek b s-salat.'); } else toast2('Ma 3titich l-idn l n-notifications');
+      if (p === 'granted') { cfg.notify = true; LS.set('salat_cfg', cfg); b.textContent = '🔔 Mch3oul'; b.classList.remove('gh'); await alertsHello(); showPushNote(); } else toast2('Ma 3titich l-idn l n-notifications');
     };
     const ex = el.querySelector('#psEx'); if (ex) ex.onclick = () => window.pwaExactAlarm();
     const ca = el.querySelector('#psCal'); if (ca) ca.onclick = () => window.pwaCalendar();
@@ -198,7 +200,7 @@
     };
     const save = () => {
       cfg.method = el.querySelector('#psM').value; cfg.asr = +el.querySelector('#psAsr .on').dataset.v; cfg.hijri = +el.querySelector('#psH').value; cfg.wudu = +el.querySelector('#psW').value; cfg.set = true;
-      LS.set('salat_cfg', cfg); window.pwaBuild(); if (window.pwaRefresh) window.pwaRefresh(); if (NATIVE) nativeSchedule(); el.remove();
+      LS.set('salat_cfg', cfg); window.pwaBuild(); if (window.pwaRefresh) window.pwaRefresh(); if (NATIVE) nativeSchedule(); else pushSync(); el.remove();
     };
     el.querySelector('#psOk').onclick = save;
     el.onclick = e => { if (e.target === el) save(); };
@@ -229,11 +231,76 @@
       const t = new Date(d.date + 'T' + d[k] + ':00'), jum = k === 'Dhuhr' && now.getDay() === 5, nm = jum ? ['Jumu3a', 'الجمعة'] : NM[k];
       const ev = [{ id: d.date + k, at: t, ti: `🕌 Daba l-adan dyal ${nm[0]} · ${d[k]}`, bo: `${nm[1]} — 9oum tsalli. T9abbal Allah` }];
       if (cfg.wudu) ev.push({ id: d.date + k + 'w', at: new Date(t - cfg.wudu * 6e4), ti: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, bo: 'Sir twdda daba.' });
-      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; notify(TT(e.ti), TT(e.bo), e.id); toast2(e.ti); if (e.id.endsWith('w')) beep(); else playAdhan(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
+      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; if (!pushOk()) notify(TT(e.ti), TT(e.bo), e.id); toast2(e.ti); if (e.id.endsWith('w')) beep(); else playAdhan(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
     }
     const keep = {}; Object.keys(fired).filter(k => k >= ymd(new Date(now - 864e5))).forEach(k => keep[k] = 1); LS.set('salat_fired', keep);
   }
   setInterval(checkAlerts, 15000); setTimeout(checkAlerts, 3000);
+
+  /* ---------- reminders when the app is closed (iPhone 16.4+ on the Home Screen, Android, PC) ----------
+     the phone computes 60 days of moments and gives them to the server; the server only rings */
+  const PUSH = { url: 'https://salat-push.salat-aila.workers.dev', key: 'BKDKamiTF3lz6RcIUeOe9dZndncu7vCC6VJ_K5lkvL5K2m-0yRI-ZCgrFRV7wEczpSDUKjovs0h-Qfm79SXziBk' };
+  function canPush() { return !NATIVE && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function alertsOn() { return !!cfg.notify && (NATIVE || !('Notification' in window) || Notification.permission === 'granted'); }
+  function pushOk() { const p = LS.get('salat_push', null); return canPush() && alertsOn() && !!(p && p.ok && p.till > Date.now()); }
+  function pushNote() {
+    if (!alertsOn()) return 'Ch3el l-adan: kayjik rappel f kol salat 7tta w l-app msdouda.';
+    return pushOk() ? '✓ R-rappel kayji f kol salat 7tta w l-app msdouda. L-adan kamel kaysme3 mlli tkoun l-app m7loula. Serveur kay3ref ghir wa9t r-rappel.' : '⚠️ Mazal ma tsejjlouch r-rappels (khass l-internet). L-app ghadi t3awed bo7dha.';
+  }
+  function showPushNote() { const n = document.getElementById('psPush'); if (n) n.textContent = pushNote(); }
+  function pushPlan() {
+    const now = Date.now(), keys = Object.keys(NM), texts = [], events = [], idx = {};
+    const txt = (t, b) => { const k = t + '|' + b; if (!(k in idx)) { idx[k] = texts.length; texts.push([t, b]); } return idx[k]; };
+    build().days.forEach(d => keys.forEach(k => {
+      const t = +new Date(d.date + 'T' + d[k] + ':00'), nm = k === 'Dhuhr' && new Date(t).getDay() === 5 ? ['Jumu3a', 'الجمعة'] : NM[k];
+      if (t > now) events.push([Math.round(t / 6e4), txt(TT(`🕌 Daba l-adan dyal ${nm[0]}`), TT(`${nm[1]} — 9oum tsalli. T9abbal Allah`))]);
+      const w = t - (cfg.wudu || 0) * 6e4;
+      if (cfg.wudu && w > now) events.push([Math.round(w / 6e4), txt(TT(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`), TT('Sir twdda daba.'))]);
+    }));
+    return { texts, events };
+  }
+  const post = (path, o) => fetch(PUSH.url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o), signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
+  let pushing = null;
+  function pushSync(hello) {
+    if (!canPush() || !alertsOn()) return Promise.resolve(false);
+    // one at a time; a later call always sends the newest plan
+    return (pushing = (pushing || Promise.resolve()).then(() => pushSend(hello)).catch(() => false));
+  }
+  async function pushSend(hello) {
+    if (!alertsOn()) return false;
+    const plan = pushPlan(), last = LS.get('salat_push', null);
+    const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+    const key = Uint8Array.from(atob(PUSH.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const sig = [sub.endpoint, cfg.lat, cfg.lng, cfg.method, cfg.asr, cfg.wudu, new Date().getTimezoneOffset(), plan.texts.map(x => x[0]).sort().join()].join('|');
+    if (!hello && last && last.ok && last.sig === sig && Date.now() - last.at < 12 * 36e5) return true;   // nothing new
+    const j = sub.toJSON();
+    const r = await post('/on', { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth }, texts: plan.texts, events: plan.events, hello: hello ? [TT('🕌 Salat'), TT('Mzyan! Ghadi nfakkrek b s-salat.')] : undefined });
+    if (!r.ok) { if (last) LS.set('salat_push', Object.assign(last, { sig: '' })); return false; }
+    const o = await r.json().catch(() => ({}));
+    LS.set('salat_push', { ok: true, sig, at: Date.now(), till: plan.events.length ? plan.events[plan.events.length - 1][0] * 6e4 : 0 });
+    showPushNote();
+    return hello ? (o.sent >= 200 && o.sent < 300) : true;
+  }
+  async function pushOff() {
+    LS.set('salat_push', null);
+    try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await post('/off', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch (e) {}
+  }
+  async function alertsHello() { if (!canPush() || !await pushSync(true)) notify(TT('🕌 Salat'), TT('Mzyan! Ghadi nfakkrek b s-salat.')); }
+  window.pwaPushSync = pushSync;
+  window.addEventListener('load', () => setTimeout(() => pushSync(), 4000));
+  window.addEventListener('online', () => pushSync());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pushSync(); });
+  // installed on the phone but not allowed yet: ask once with a clear button (a tap is required by the phone)
+  function askAlerts() {
+    if (!canPush() || !standalone() || !cfg.set || Notification.permission !== 'default' || LS.get('salat_noask', 0) > Date.now() || document.querySelector('.pset, .pinst')) return;
+    const el = document.createElement('div'); el.className = 'pinst';
+    el.innerHTML = '<img src="icon-192.png" alt=""><div><b>Ch3el r-rappels dyal s-salat</b>Kayjiw 7tta w l-app msdouda.</div><button class="bt" id="askB">🔔 Ch3el</button><button class="x" aria-label="Sedd">×</button>';
+    document.body.appendChild(el);
+    el.querySelector('.x').onclick = () => { LS.set('salat_noask', Date.now() + 3 * 864e5); el.remove(); };
+    el.querySelector('#askB').onclick = async () => { const p = await Notification.requestPermission(); el.remove(); if (p === 'granted') { cfg.notify = true; LS.set('salat_cfg', cfg); await alertsHello(); } else toast2('Ma 3titich l-idn l n-notifications'); };
+  }
+  window.addEventListener('load', () => setTimeout(askAlerts, 6000));
 
   /* ---------- install hints (Android button / iPhone instructions) ---------- */
   let deferred = null;
