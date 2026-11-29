@@ -149,7 +149,7 @@
       <label>🔔 Tanbih</label>
       <div class="row"><select id="psW">${[0, 5, 10, 15, 20].map(v => `<option value="${v}" ${v == cfg.wudu ? 'selected' : ''}>${v ? 'Wudu: ' + v + ' d9 9bel' : 'Bla rappel l-wudu'}</option>`).join('')}</select>
         <button class="bt ${alertsOn() ? '' : 'gh'}" id="psN">${alertsOn() ? '🔔 Mch3oul' : '🔕 Ch3el l-adan'}</button></div>
-      ${window.PWA_NATIVE ? `<div class="note">L-adan kayji f wa9to 7tta w l-app msdouda. Ila ja m3e2ttel: <button class="bt gh" id="psEx" style="padding:4px 10px;font-size:12px">⏰ 3ti l-idn "Alarmes et rappels"</button></div>`
+      ${window.PWA_NATIVE ? `<div class="note">L-adan kayji f wa9to 7tta w l-app msdouda. ${AD ? '' : `<a href="${APK}" style="color:var(--gold);font-weight:700">📥 7ammel l-app l-jdida (thkem f s-sout)</a> `}Ila ja m3e2ttel: <button class="bt gh" id="psEx" style="padding:4px 10px;font-size:12px">⏰ 3ti l-idn "Alarmes et rappels"</button></div>`
         : (APK_READY && /android/i.test(navigator.userAgent)) ? `<div class="note">Bach yji l-adan kamel 7tta w l-app msdouda: <a href="${APK}" style="color:var(--gold);font-weight:700">📥 7ammel l-app Android</a></div>`
         : canPush() ? `<div class="note" id="psPush">${esc(pushNote())}</div>`
         : `<div class="note">L-adan kamel kaykhdem mlli tkoun l-app m7loula. Bach yrenn t-tilifoun f kol salat 7tta w l-app msdouda:</div>`}
@@ -220,22 +220,78 @@
   function beep() {
     try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.type = 'sine'; o.frequency.value = 660; g.gain.setValueAtTime(.0001, a.currentTime); g.gain.exponentialRampToValueAtTime(.25, a.currentTime + .05); g.gain.exponentialRampToValueAtTime(.0001, a.currentTime + 1.2); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 1.3); } catch (e) {}
   }
-  let adhanAudio = null;
-  function playAdhan() { try { adhanAudio = adhanAudio || new Audio('adhan.mp3'); adhanAudio.currentTime = 0; adhanAudio.play().catch(beep); } catch (e) { beep(); } }
-  window.pwaStopAdhan = () => { try { adhanAudio && adhanAudio.pause(); } catch (e) {} };
+  /* ---------- the adhan sound in the app: volume (works on iPhone too), stop, length ---------- */
+  const SD = () => Object.assign({ vol: 80, mute: false, dur: 'full', modes: {} }, LS.get('salat_f_sound.json', null) || {});
+  const modeOf = k => { const m = (SD().modes || {})[k]; return m === 'notif' || m === 'off' ? m : 'adhan'; };
+  const curve = s => (s.mute ? 0 : Math.pow(Math.max(0, Math.min(100, +s.vol)) / 100, 2));   // 50 sounds like half
+  let AC = null, gainN = null, adBuf = null, adSrc = null, adTimer = 0;
+  function audio() {
+    if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); gainN = AC.createGain(); gainN.connect(AC.destination); }
+    return AC;
+  }
+  const session = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) {} };
+  // phones only allow sound after a touch: each touch wakes the sound up, so the adhan can start alone later (music of other apps keeps playing)
+  function unlock() { if (NATIVE && AD) return; try { if (!AC) session('ambient'); const c = audio(); if (c.state !== 'running') c.resume().catch(() => {}); } catch (e) {} }
+  ['pointerdown', 'touchend', 'keydown'].forEach(e => document.addEventListener(e, unlock, { passive: true }));
+  async function loadAdhan() {
+    if (adBuf) return adBuf;
+    const raw = await (await fetch('adhan.mp3')).arrayBuffer();
+    adBuf = await new Promise((ok, no) => { const p = audio().decodeAudioData(raw, ok, no); if (p && p.then) p.then(ok, no); });
+    return adBuf;
+  }
+  function stopWeb() { clearTimeout(adTimer); if (adSrc) { try { adSrc.onended = null; adSrc.stop(); } catch (e) {} adSrc = null; } session('ambient'); hideBar(); adBuf = null; }
+  async function playAdhan(label) {
+    try {
+      stopWeb(); const c = audio(); session('playback');
+      const b = await loadAdhan();
+      if (c.state !== 'running') await Promise.race([c.resume().catch(() => {}), new Promise(r => setTimeout(r, 600))]);
+      if (c.state !== 'running') { showBar(label, () => playAdhan(label)); return false; }   // not touched yet: one tap starts it
+      const s = SD(), len = s.dur === 'full' ? b.duration : Math.min(+s.dur || b.duration, b.duration), fade = c.createGain(), t = c.currentTime;
+      gainN.gain.setValueAtTime(curve(s), t);
+      fade.gain.setValueAtTime(0.1, t); fade.gain.linearRampToValueAtTime(1, t + 2);
+      if (len < b.duration) { fade.gain.setValueAtTime(1, t + len - 3); fade.gain.linearRampToValueAtTime(0.001, t + len); }
+      adSrc = c.createBufferSource(); adSrc.buffer = b; adSrc.connect(fade); fade.connect(gainN); adSrc.start();
+      adSrc.onended = stopWeb; adTimer = setTimeout(stopWeb, len * 1000 + 200);
+      showBar(label); return true;
+    } catch (e) { hideBar(); beep(); return false; }
+  }
+  function hideBar() { document.querySelectorAll('.adbar').forEach(e => e.remove()); }
+  function showBar(label, tap) {
+    hideBar(); const el = document.createElement('div'); el.className = 'adbar';
+    el.innerHTML = '<b></b><input type="range" min="0" max="100" aria-label="Volume"><button class="bt"></button>';
+    el.querySelector('b').textContent = label; el.querySelector('.bt').textContent = tap ? '▶ Sme3' : '⏹ Wqqef';
+    const r = el.querySelector('input'); r.value = SD().vol;
+    r.oninput = () => { const s = Object.assign(SD(), { vol: +r.value, mute: false }); LS.set('salat_f_sound.json', s); soundLive(s); };
+    el.querySelector('.bt').onclick = () => (tap ? tap() : window.pwaSound.stop());
+    document.body.appendChild(el);
+    if (tap) setTimeout(() => el.remove(), 10 * 6e4);
+  }
+  function soundLive(s) { if (gainN && AC) gainN.gain.setTargetAtTime(curve(s), AC.currentTime, 0.03); if (AD) AD.setSound(soundArgs(s)).catch(() => {}); }
+  const soundArgs = s => ({ vol: Math.round(+s.vol), mute: !!s.mute, dur: s.dur === 'full' ? 0 : +s.dur || 0 });
+  window.pwaSound = {
+    test: () => (AD ? AD.test({ title: TT('Tajriba dyal s-sout') }).catch(() => {}) : playAdhan(TT('Tajriba dyal s-sout'))),
+    stop: () => { stopWeb(); if (AD) AD.stop().catch(() => {}); },
+    live: soundLive,
+    changed: () => { if (NATIVE) nativeSchedule(); else pushSync(); },
+    note: () => NATIVE && AD ? (alertsOn() ? ['L-adan kayji f wa9to 7tta w l-app msdouda, b7al l-mnebbeh: kaytsme3 7tta ila kan t-tilifoun sakt. Wqqfo mn notification.'] : ['⚠️ L-adan mtfi: ch3lou f ⚙ (🔔).', 1])
+      : NATIVE ? ['⚠️ Bach tthkem f sout l-adan: 7ammel l-app mn jdid f ⚙ (📥).', 1]
+      : !alertsOn() ? ['⚠️ L-adan mtfi: ch3lou f ⚙ (🔔).', 1]
+      : ['L-adan kamel kaytsme3 mlli tkoun l-app m7loula. Mlli tkoun msdouda katjik notification b sout dyal t-tilifoun.']
+  };
   function checkAlerts() {
     if (!cfg.notify || NATIVE) return;
     const now = new Date(), d = (window.SALAT.days || []).find(x => x.date === ymd(now)); if (!d) return;
-    const fired = LS.get('salat_fired', {});
+    const fired = LS.get('salat_fired', {}), S = SD();
     for (const k of Object.keys(NM)) {
+      const mode = modeOf(k); if (mode === 'off') continue;
       const t = new Date(d.date + 'T' + d[k] + ':00'), jum = k === 'Dhuhr' && now.getDay() === 5, nm = jum ? ['Jumu3a', 'الجمعة'] : NM[k];
       const ev = [{ id: d.date + k, at: t, ti: `🕌 Daba l-adan dyal ${nm[0]} · ${d[k]}`, bo: `${nm[1]} — 9oum tsalli. T9abbal Allah` }];
       if (cfg.wudu) ev.push({ id: d.date + k + 'w', at: new Date(t - cfg.wudu * 6e4), ti: `💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`, bo: 'Sir twdda daba.' });
-      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; if (!pushOk()) notify(TT(e.ti), TT(e.bo), e.id); toast2(e.ti); if (e.id.endsWith('w')) beep(); else playAdhan(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
+      for (const e of ev) { const late = now - e.at; if (late >= 0 && late < 3 * 6e4 && !fired[e.id]) { fired[e.id] = 1; if (!pushOk()) notify(TT(e.ti), TT(e.bo), e.id); toast2(e.ti); if (!S.mute) { if (e.id.endsWith('w') || mode === 'notif') beep(); else playAdhan('🕌 ' + TT(nm[0]) + ' · ' + nm[1]); } if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } }
     }
     const keep = {}; Object.keys(fired).filter(k => k >= ymd(new Date(now - 864e5))).forEach(k => keep[k] = 1); LS.set('salat_fired', keep);
   }
-  setInterval(checkAlerts, 15000); setTimeout(checkAlerts, 3000);
+  setInterval(checkAlerts, 2000); setTimeout(checkAlerts, 3000);
 
   /* ---------- reminders when the app is closed (iPhone 16.4+ on the Home Screen, Android, PC) ----------
      the phone computes 60 days of moments and gives them to the server; the server only rings */
@@ -252,6 +308,7 @@
     const now = Date.now(), keys = Object.keys(NM), texts = [], events = [], idx = {};
     const txt = (t, b) => { const k = t + '|' + b; if (!(k in idx)) { idx[k] = texts.length; texts.push([t, b]); } return idx[k]; };
     build().days.forEach(d => keys.forEach(k => {
+      if (modeOf(k) === 'off') return;
       const t = +new Date(d.date + 'T' + d[k] + ':00'), nm = k === 'Dhuhr' && new Date(t).getDay() === 5 ? ['Jumu3a', 'الجمعة'] : NM[k];
       if (t > now) events.push([Math.round(t / 6e4), txt(TT(`🕌 Daba l-adan dyal ${nm[0]}`), TT(`${nm[1]} — 9oum tsalli. T9abbal Allah`))]);
       const w = t - (cfg.wudu || 0) * 6e4;
@@ -272,7 +329,7 @@
     const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
     const key = Uint8Array.from(atob(PUSH.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    const sig = [sub.endpoint, cfg.lat, cfg.lng, cfg.method, cfg.asr, cfg.wudu, new Date().getTimezoneOffset(), plan.texts.map(x => x[0]).sort().join()].join('|');
+    const sig = [sub.endpoint, cfg.lat, cfg.lng, cfg.method, cfg.asr, cfg.wudu, JSON.stringify(SD().modes || {}), new Date().getTimezoneOffset(), plan.texts.map(x => x[0]).sort().join()].join('|');
     if (!hello && last && last.ok && last.sig === sig && Date.now() - last.at < 12 * 36e5) return true;   // nothing new
     const j = sub.toJSON();
     const r = await post('/on', { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth }, texts: plan.texts, events: plan.events, hello: hello ? [TT('🕌 Salat'), TT('Mzyan! Ghadi nfakkrek b s-salat.')] : undefined });
@@ -322,6 +379,7 @@
   /* ---------- Android app (Capacitor): real scheduled notifications with the full adhan, even when the app is closed ---------- */
   const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   window.PWA_NATIVE = NATIVE;
+  const AD = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.Adhan;   // own player (APK from 2026-11-29): volume, stop, rings like an alarm
   const LN = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
   async function nativeSetup() {
     if (!LN) return;
@@ -343,20 +401,40 @@
     if (!LN) return;
     try {
       const pend = await LN.getPending(); if (pend.notifications && pend.notifications.length) await LN.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
-      if (!cfg.notify) return;
+      if (!cfg.notify) { if (AD) await AD.schedule(Object.assign({ events: '[]' }, soundArgs(SD()))); return; }
       const perm = await LN.requestPermissions(); if (perm.display !== 'granted') { toast2('Khass l-idn dyal n-notifications'); return; }
-      const now = new Date(), list = [], keys = Object.keys(NM);
-      (window.SALAT.days || []).slice(0, 16).forEach((d, di) => keys.forEach((k, ki) => {
+      const now = new Date(), list = [], evs = [], keys = Object.keys(NM);
+      (window.SALAT.days || []).forEach((d, di) => keys.forEach((k, ki) => {
+        const mode = modeOf(k); if (mode === 'off') return;
         const t = new Date(d.date + 'T' + d[k] + ':00'), fri = k === 'Dhuhr' && t.getDay() === 5, nm = fri ? ['Jumu3a', 'الجمعة'] : NM[k], base = (di * 10 + ki) * 2 + 1000;
-        if (t > now) list.push({ id: base, title: `🕌 ${TT(nm[0])} · ${d[k]} — ${nm[1]}`, body: TT('Daba l-adan. 9oum tsalli, t9abbal Allah'), channelId: 'adhan3', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
+        const title = `🕌 ${TT(nm[0])} · ${d[k]} — ${nm[1]}`, body = TT('Daba l-adan. 9oum tsalli, t9abbal Allah');
+        if (AD) { if (t > now) evs.push({ t: +t, k, day: d.date, title, body, mode }); }
+        else if (t > now && di < 16) list.push({ id: base, title, body, channelId: 'adhan3', schedule: { at: t, allowWhileIdle: true }, actionTypeId: 'PRAY', extra: { day: d.date, k }, smallIcon: 'ic_stat_salat', iconColor: '#34D399' });
         const w = new Date(t - (cfg.wudu || 0) * 6e4);
-        if (cfg.wudu && w > now) list.push({ id: base + 1, title: TT(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`), body: TT('Sir twdda daba.'), channelId: 'wudu', schedule: { at: w, allowWhileIdle: true }, smallIcon: 'ic_stat_salat', iconColor: '#38BDF8' });
+        if (cfg.wudu && w > now && di < 16) list.push({ id: base + 1, title: TT(`💧 B9aw ${cfg.wudu} d9aye9 l ${nm[0]}`), body: TT('Sir twdda daba.'), channelId: 'wudu', schedule: { at: w, allowWhileIdle: true }, smallIcon: 'ic_stat_salat', iconColor: '#38BDF8' });
       }));
+      if (AD) await AD.schedule(Object.assign({ events: JSON.stringify(evs), lStop: TT('⏹ Wqqef'), lDone: TT('Sallit ✓'), lChan: TT('L-adan'), lNotif: TT('Tanbih') }, soundArgs(SD())));
       if (list.length) await LN.schedule({ notifications: list });
       try { const ex = await LN.checkExactNotificationSetting(); if (ex && ex.exact_alarm && ex.exact_alarm !== 'granted') toast2('⏰ Bach yji l-adan f d-d9i9a: 3ti l-idn "Alarmes et rappels" f ⚙'); } catch (e) {}
     } catch (e) { toast2('⚠️ Ma t9derch nbrmej l-adan'); }
   }
   window.pwaNativeSchedule = nativeSchedule;
+  // "Sallit" pressed in the notification while the app was closed
+  async function takePending() {
+    if (!AD) return;
+    try {
+      const l = JSON.parse((await AD.takePending()).list || '[]'); if (!l.length) return;
+      const p = LS.get('salat_f_prayed.json', {}) || {};
+      l.forEach(x => { if (!NM[x.k] || !/^\d{4}-\d\d-\d\d$/.test(x.day)) return; const s = new Set(p[x.day] || []); s.add(x.k); p[x.day] = Object.keys(NM).filter(k => s.has(k)); });
+      LS.set('salat_f_prayed.json', p); if (window.reloadData) window.reloadData(); toast2('✓ T9abbal Allah');
+    } catch (e) {}
+  }
+  if (AD) {
+    try { AD.addListener('state', s => { if (s && s.playing) showBar(s.title || '🕌'); else hideBar(); }); } catch (e) {}
+    AD.status && AD.status().then(s => { if (s.playing) showBar(s.title || '🕌'); }).catch(() => {});
+    window.addEventListener('load', () => setTimeout(takePending, 1500));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) takePending(); });
+  }
   function widgetPush() {
     const W = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.SalatWidget; if (!W) return;
     const t = ymd(new Date()), days = (window.SALAT.days || []).filter(d => d.date >= t).slice(0, 3);

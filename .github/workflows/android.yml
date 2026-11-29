@@ -46,14 +46,16 @@ jobs:
           # home-screen widget + the plugin that feeds it (Java), registered in MainActivity
           cp ../android-res/java/*.java android/app/src/main/java/ma/family/salat/
           sed -i 's#</application>#    <receiver android:name=".SalatWidgetProvider" android:exported="true">\n            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>\n            <meta-data android:name="android.appwidget.provider" android:resource="@xml/salat_widget_info" />\n        </receiver>\n    </application>#' android/app/src/main/AndroidManifest.xml
+          # the adhan: alarm receiver (also after a restart) + the service that plays it
+          sed -i 's#</application>#    <receiver android:name=".AdhanReceiver" android:exported="false">\n            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /><action android:name="android.intent.action.TIME_SET" /><action android:name="android.intent.action.TIMEZONE_CHANGED" /></intent-filter>\n        </receiver>\n        <service android:name=".AdhanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>#' android/app/src/main/AndroidManifest.xml
           [ -f $RES/values/ic_launcher_background.xml ] && sed -i 's/#FFFFFF/#0A1418/I' $RES/values/ic_launcher_background.xml || true
           # permissions: notifications, exact alarms (adhan on time), boot (re-schedule after restart)
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' $M
           # version = build number, so each new APK installs over the old one
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
           # never publish an app without the widget, the adhan or the permissions
-          for x in SalatWidgetProvider APPWIDGET_UPDATE POST_NOTIFICATIONS SCHEDULE_EXACT_ALARM; do grep -q "$x" $M || { echo "manifest: $x missing"; exit 1; }; done
+          for x in SalatWidgetProvider APPWIDGET_UPDATE POST_NOTIFICATIONS SCHEDULE_EXACT_ALARM USE_EXACT_ALARM AdhanReceiver AdhanService FOREGROUND_SERVICE_MEDIA_PLAYBACK BOOT_COMPLETED; do grep -q "$x" $M || { echo "manifest: $x missing"; exit 1; }; done
           test -s $RES/raw/adhan.mp3; test -s $RES/xml/salat_widget_info.xml; test -s $RES/layout/salat_widget.xml
 
       - name: Build
@@ -78,7 +80,8 @@ jobs:
           $BT/zipalign -f -p 4 app/android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
           $BT/apksigner sign --ks salat.keystore --ks-key-alias salat --ks-pass env:KS_PASS --key-pass env:KS_PASS --out Salat.apk aligned.apk
           $BT/apksigner verify Salat.apk && ls -la Salat.apk
-          $BT/aapt2 dump xmltree --file AndroidManifest.xml Salat.apk | grep -q SalatWidgetProvider || { echo 'widget not in the APK'; exit 1; }
+          $BT/aapt2 dump xmltree --file AndroidManifest.xml Salat.apk > mani.txt
+          for x in SalatWidgetProvider AdhanReceiver AdhanService; do grep -q $x mani.txt || { echo "$x not in the APK"; exit 1; }; done
           rm -f salat.keystore
 
       - name: Publish

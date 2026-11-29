@@ -1,0 +1,29 @@
+name: Android test
+
+# Installs the published APK on an emulator and checks that the adhan really rings with the app closed.
+on: workflow_dispatch
+
+jobs:
+  adhan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release download android -p Salat.apk
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash android-res/test-adhan.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: shots }
